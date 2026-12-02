@@ -10,6 +10,7 @@ import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Response
 import fi.iki.elonen.NanoHTTPD.newFixedLengthResponse
 import info.dourok.voicebot.data.Settings
+import info.dourok.voicebot.data.cast.CastEffects
 import info.dourok.voicebot.data.maskApiKey
 import info.dourok.voicebot.domain.bluetooth.BtController
 import info.dourok.voicebot.domain.bluetooth.BtResult
@@ -48,6 +49,14 @@ class ControlServer @Inject constructor(
     private val led: LedIndicator,
     private val bt: BtController,
 ) : NanoHTTPD(PORT) {
+
+    // Gives DLNA/AirPlay casts the same EQ and loudness as the app's own sound — the ROM renders a
+    // cast on a mediaserver session the app does not own, so it is tuned from here (see CastEffects).
+    private val castEffects = CastEffects()
+
+    // Standalone mp3 player for HA, replacing the flaky DLNA renderer. Plays concurrently with the
+    // voice/music pipeline; driven by the /api/mp3/* endpoints below.
+    private val mp3 by lazy { Mp3Player(context) }
 
     fun startServer() {
         try {
@@ -107,6 +116,18 @@ class ControlServer @Inject constructor(
                 json("""{"ok":true}""")
             }
             "/api/media/state" -> json(buildMediaState())
+            // Standalone mp3 player for HA (media_player.r1_direct). Separate from /api/media/* above.
+            "/api/mp3/play" -> {
+                val u = param(session, "url")
+                if (u.isBlank()) json("""{"ok":false,"error":"missing url"}""")
+                else { mp3.play(u, param(session, "title")); json("""{"ok":true}""") }
+            }
+            "/api/mp3/pause" -> { mp3.pause(); json("""{"ok":true}""") }
+            "/api/mp3/resume" -> { mp3.resume(); json("""{"ok":true}""") }
+            "/api/mp3/stop" -> { mp3.stop(); json("""{"ok":true}""") }
+            "/api/mp3/seek" -> { mp3.seek(param(session, "position_s").toIntOrNull() ?: 0); json("""{"ok":true}""") }
+            "/api/mp3/volume" -> { mp3.setVolume(param(session, "level").toIntOrNull() ?: 100); json("""{"ok":true}""") }
+            "/api/mp3/state" -> json(mp3.stateJson())
             "/api/logs" -> json(buildLogs(param(session, "since").toLongOrNull() ?: 0L))
             "/api/logs/clear" -> { AppLog.clear(); AppLog.i("Đã xoá log"); json("""{"ok":true}""") }
             // Bluetooth audio out. Its own endpoint, polled only while the card is open: a scan's
@@ -209,10 +230,11 @@ class ControlServer @Inject constructor(
         return true
     }
 
-    /** The tuning reaches both the app's own sound and a phone's music received over Bluetooth. */
+    /** The tuning reaches the app's own sound, a phone's music over Bluetooth, and DLNA/AirPlay casts. */
     private fun applyAudioSettings() {
         playback.applyAudioSettings()
         bt.retune()
+        castEffects.retune()
     }
 
     private fun previewLed(name: String) {
@@ -547,6 +569,8 @@ class ControlServer @Inject constructor(
     @Volatile private var downloadPercentVideoId: String? = null
 
     init {
+        // Watch for casts (DLNA/AirPlay) and attach the panel's EQ/loudness to them while they play.
+        castEffects.start()
         Thread {
             while (true) {
                 try {
