@@ -122,6 +122,31 @@ class ControlServer @Inject constructor(
                 if (u.isBlank()) json("""{"ok":false,"error":"missing url"}""")
                 else { mp3.play(u, param(session, "title")); json("""{"ok":true}""") }
             }
+            // HA PUSHES the clip here (POST body = the audio), the opposite of /play's fetch-from-URL:
+            // the R1's outbound link to HA stalls, so the file is streamed in on the reliable inbound
+            // path and written straight to disk (32 KiB buffer, no 8 MB in RAM) before playing.
+            "/api/mp3/push" -> {
+                val len = session.headers["content-length"]?.toIntOrNull() ?: -1
+                if (len <= 0) json("""{"ok":false,"error":"no content-length"}""")
+                else {
+                    val f = java.io.File(context.cacheDir, "mp3push_${System.nanoTime()}.dat")
+                    var got = 0
+                    try {
+                        java.io.FileOutputStream(f).use { out ->
+                            val buf = ByteArray(32 * 1024)
+                            val input = session.inputStream
+                            while (got < len) {
+                                val n = input.read(buf, 0, minOf(buf.size, len - got))
+                                if (n < 0) break
+                                out.write(buf, 0, n); got += n
+                            }
+                            out.fd.sync()
+                        }
+                    } catch (e: Exception) { Log.e(TAG, "mp3 push recv failed: ${e.message}") }
+                    if (got == len) { mp3.playFile(f, param(session, "title")); json("""{"ok":true,"bytes":$got}""") }
+                    else { f.delete(); json("""{"ok":false,"error":"short body $got/$len"}""") }
+                }
+            }
             "/api/mp3/pause" -> { mp3.pause(); json("""{"ok":true}""") }
             "/api/mp3/resume" -> { mp3.resume(); json("""{"ok":true}""") }
             "/api/mp3/stop" -> { mp3.stop(); json("""{"ok":true}""") }
