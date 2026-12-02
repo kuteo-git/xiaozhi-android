@@ -73,6 +73,7 @@ class Mp3Player(private val context: Context) {
         handler.post {
             val g = ++gen
             releaseNow()
+            lastError = ""                              // this attempt starts clean
             state = "buffering"
             downloadExec.submit {
                 // Hybrid by size. A SMALL clip (TTS) is downloaded and played from a local file: the
@@ -160,6 +161,7 @@ class Mp3Player(private val context: Context) {
         handler.post {
             val g = ++gen
             releaseNow()
+            lastError = ""                              // this attempt starts clean
             state = "buffering"
             start(f.absolutePath, f)
             handler.postDelayed({
