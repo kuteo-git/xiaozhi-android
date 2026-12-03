@@ -12,15 +12,20 @@ import info.dourok.voicebot.domain.voice.SoundEffects
  * Âm báo phát qua [AudioTrack] trên STREAM_MUSIC (cùng đường TTS nên chắc chắn nghe rõ).
  *  - playWake() = "start of request" = res/raw/start_of_request.wav  (mọi sự kiện "bắt đầu")
  *  - playStop() = "end of request"   = res/raw/end_of_request.wav    (mọi sự kiện "kết thúc")
- * Đổi âm: thay 2 file wav trong res/raw (PCM16; sample-rate đọc từ header nên rate nào cũng được).
+ *  - playTick(up) = res/raw/tick_up.wav / tick_down.wav: a ~90ms synthesized woodblock knock
+ *    (1250 / 820 Hz), one per step the volume knob turns.
+ * Đổi âm: thay file wav trong res/raw (PCM16; sample-rate đọc từ header nên rate nào cũng được).
  */
 class AudioTrackSoundEffects(context: Context) : SoundEffects {
 
     private val startPcm: Pcm? = loadWav(context, R.raw.start_of_request)
     private val endPcm: Pcm? = loadWav(context, R.raw.end_of_request)
+    private val tickUpPcm: Pcm? = loadWav(context, R.raw.tick_up)
+    private val tickDownPcm: Pcm? = loadWav(context, R.raw.tick_down)
 
     override fun playWake(): Long = play(startPcm)
     override fun playStop(): Long = play(endPcm)
+    override fun playTick(up: Boolean): Long = play(if (up) tickUpPcm else tickDownPcm)
 
     private class Pcm(val data: ShortArray, val sr: Int)
 

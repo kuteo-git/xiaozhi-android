@@ -7,4 +7,10 @@ interface SoundEffects {
 
     /** Chime played when a session is stopped. Returns playback duration (ms). */
     fun playStop(): Long
+
+    /**
+     * One woodblock knock per volume step turned on the knob: high going up, low going down. Played
+     * at the level just set, so the ear hears where the volume went. Returns playback duration (ms).
+     */
+    fun playTick(up: Boolean): Long
 }

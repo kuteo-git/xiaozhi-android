@@ -23,8 +23,10 @@ import info.dourok.voicebot.domain.voice.MediaCommands
 import info.dourok.voicebot.domain.voice.MediaPlaybackState
 import info.dourok.voicebot.domain.voice.MediaSessionState
 import info.dourok.voicebot.domain.voice.MicTest
+import info.dourok.voicebot.domain.voice.SoundEffects
 import info.dourok.voicebot.domain.voice.TextCommands
 import info.dourok.voicebot.domain.voice.VoiceCommands
+import info.dourok.voicebot.domain.voice.VolumeKnob
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -32,6 +34,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,6 +52,7 @@ class ControlServer @Inject constructor(
     private val playback: AudioPlayback,
     private val led: LedIndicator,
     private val bt: BtController,
+    private val sounds: SoundEffects,
 ) : NanoHTTPD(PORT) {
 
     // Gives DLNA/AirPlay casts the same EQ and loudness as the app's own sound — the ROM renders a
@@ -57,6 +62,14 @@ class ControlServer @Inject constructor(
     // Standalone mp3 player for HA, replacing the flaky DLNA renderer. Plays concurrently with the
     // voice/music pipeline; driven by the /api/mp3/* endpoints below.
     private val mp3 by lazy { Mp3Player(context) }
+
+    // The volume knob's turns, one at a time: each reads the volume the one before it left, and its
+    // knocks finish before the next turn's begin, so one AudioTrack knocks at a time. NanoHTTPD serves
+    // every request on its own thread. A flood beyond KNOB_BACKLOG is dropped rather than queued: the
+    // speaker is still knocking for what was already turned, and the ear hears where it ends up.
+    private val knob = ThreadPoolExecutor(
+        1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(KNOB_BACKLOG), ThreadPoolExecutor.DiscardPolicy(),
+    )
 
     fun startServer() {
         try {
@@ -110,6 +123,11 @@ class ControlServer @Inject constructor(
             "/api/media/pause" -> { MediaCommands.flow.tryEmit(MediaCommands.Command.Pause); json("""{"ok":true}""") }
             "/api/media/resume" -> { MediaCommands.flow.tryEmit(MediaCommands.Command.Resume); json("""{"ok":true}""") }
             "/api/media/stop" -> { MediaCommands.flow.tryEmit(MediaCommands.Command.Stop); json("""{"ok":true}""") }
+            "/api/volume/step" -> {
+                val delta = param(session, "delta").toIntOrNull()
+                if (delta == null || delta == 0) json("""{"ok":false,"error":"delta must be a non-zero integer"}""")
+                else { knob.execute { turnKnob(delta) }; json("""{"ok":true}""") }
+            }
             "/api/voice/sleep" -> { VoiceCommands.flow.tryEmit(VoiceCommands.Command.Sleep); json("""{"ok":true}""") }
             "/api/wake/enable" -> {
                 Settings.wakeEnabled = param(session, "on") == "1"
@@ -279,15 +297,52 @@ class ControlServer @Inject constructor(
      * became step 5, which then reported back as 33%.
      */
     private fun setVolume(percent: Int) {
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val max = volumeSteps()
         if (max <= 0) return
-        val step = Math.round(percent.coerceIn(0, 100) * max / 100f).coerceIn(0, max)
-        am.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0)
+        applyVolumeStep(Math.round(percent.coerceIn(0, 100) * max / 100f).coerceIn(0, max))
+        Settings.volume = percent
+    }
+
+    /**
+     * A turn of the household's Zigbee volume knob, [delta] detents (negative = down), sent by Home
+     * Assistant. Moves one hardware step at a time and knocks once at each, at the level just set,
+     * so the ear follows the volume; against either end it knocks once where it stands. The bounds
+     * are [VolumeKnob]'s.
+     */
+    private fun turnKnob(delta: Int) {
+        val max = volumeSteps()
+        if (max <= 0) return
+        val up = delta > 0
+        var at = volumeStep()
+        val target = VolumeKnob.target(at, delta, max)
+        if (at == target) { Thread.sleep(sounds.playTick(up) + KNOCK_GAP_MS); return }
+        while (at != target) {
+            at += if (up) 1 else -1
+            applyVolumeStep(at)
+            Thread.sleep(sounds.playTick(up) + KNOCK_GAP_MS)
+        }
+        Settings.volume = Math.round(at * 100f / max)
+    }
+
+    private fun audioManager() = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    private fun volumeSteps() = audioManager().getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+
+    /**
+     * The step that decides loudness now. While a speaker is connected that is the Bluetooth index,
+     * not the one getStreamVolume answers with -- reporting the latter is how the panel came to show
+     * 100% over an output sitting at 6 of 15.
+     */
+    private fun volumeStep(): Int {
+        val btIndex = bt.outputVolumeIndex()
+        return if (btIndex >= 0) btIndex else audioManager().getStreamVolume(AudioManager.STREAM_MUSIC)
+    }
+
+    private fun applyVolumeStep(step: Int) {
+        audioManager().setStreamVolume(AudioManager.STREAM_MUSIC, step, 0)
         // And again for the Bluetooth output, which the call above does not reach -- see
         // BtController.applyOutputVolume. Harmless when nothing is connected: it refuses.
         bt.applyOutputVolume(step)
-        Settings.volume = percent
     }
 
     private fun buildState(): String {
@@ -316,14 +371,8 @@ class ControlServer @Inject constructor(
         o.put("loudness_mb", Settings.loudnessMb)
         o.put("mic_recording", MicTest.recording)   // để UI biết bản ghi 30s tự dừng
 
-        val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        // While a speaker is connected the index that decides loudness is the Bluetooth one, not the
-        // one getStreamVolume answers with -- reporting the latter is how the panel came to show
-        // 100% over an output sitting at 6 of 15.
-        val btIndex = bt.outputVolumeIndex()
-        val cur = if (btIndex >= 0) btIndex else am.getStreamVolume(AudioManager.STREAM_MUSIC)
-        o.put("volume", if (max > 0) Math.round(cur * 100f / max) else 0)
+        val max = volumeSteps()
+        o.put("volume", if (max > 0) Math.round(volumeStep() * 100f / max) else 0)
         // Lets the UI build a slider that can only express values the hardware can actually hold.
         o.put("volume_steps", max)
 
@@ -892,6 +941,8 @@ class ControlServer @Inject constructor(
         private const val TAG = "ControlServer"
         private const val PYTUBE_PORT = 114   // services/pytube_api.py binds this
         const val PORT = 8088
+        private const val KNOCK_GAP_MS = 40L   // between one step's knock and the next step
+        private const val KNOB_BACKLOG = 16     // turns waiting behind the one knocking now
         /** Phrase that makes the server's get_news_bulletin tool fire. Shared with
          * NewsAlarmReceiver so the button and the daily alarm cannot drift apart. */
         const val NEWS_PHRASE = "đọc bản tin"

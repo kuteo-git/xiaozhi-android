@@ -90,6 +90,7 @@ Web control on-device (NanoHTTPD) như control center của aiboxplus. Mở `htt
   | Setup | `/api/setup/server?ota=`, `/api/setup/wake?engine=`, `/api/setup/llm` |
   | LLM | `/api/llm/models`, `/api/llm/test` |
   | Home Assistant | `/api/ha/test`, `/api/ha/devices` |
+  | Núm vặn (HA) | `/api/volume/step?delta=±N` — N nấc của núm Zigbee `button.r1`; đi từng nấc phần cứng, mỗi nấc một tiếng mõ (cao = lên, trầm = xuống) ở mức vừa đặt; xuống dừng ở 1 nấc, không về im (`VolumeKnob`). Gọi nối tiếp trên một thread |
   | Bluetooth | `/api/bt/state`, `/api/bt/enable?on=`, `/api/bt/scan/{start,stop}`, `/api/bt/{pair,connect,disconnect,forget}?addr=`, `/api/bt/receive`, `/api/bt/auto?on=` |
 
   `/api/state.chat[]` gồm `sender`,`text`,`time` — epoch-ms THẬT lấy từ `ConversationLog.Entry.time`
