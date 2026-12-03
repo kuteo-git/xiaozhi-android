@@ -7,6 +7,7 @@ import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
+import info.dourok.voicebot.data.voice.PlaybackEffects
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -56,6 +57,10 @@ class Mp3Player(private val context: Context) {
     }
 
     private var mp: MediaPlayer? = null           // created/touched only on the HandlerThread
+    // The panel's EQ and loudness on this player's own session. Found by asking the player, not the
+    // mixer: this ROM lists a MediaPlayer's track under the app's pid, so CastEffects (which looks for
+    // mediaserver's pid) never saw it. Lives and dies with [mp].
+    private var effects: PlaybackEffects? = null
     private var currentFile: File? = null         // the downloaded file now loaded; deleted on release
     @Volatile private var gen = 0                  // bumped per play()/stop(); invalidates older downloads
 
@@ -202,6 +207,7 @@ class Mp3Player(private val context: Context) {
         try {
             val m = MediaPlayer()
             m.setOnPreparedListener {
+                effects = PlaybackEffects(it.audioSessionId)
                 it.setVolume(volume, volume)
                 it.start()
                 state = "playing"
@@ -260,6 +266,9 @@ class Mp3Player(private val context: Context) {
         handler.post { try { mp?.setVolume(volume, volume) } catch (_: Exception) {} }
     }
 
+    /** Apply the panel's EQ and loudness to what is playing now. */
+    fun retune() = handler.post { effects?.apply() }
+
     fun stateJson(): String {
         var pos = 0
         var dur = 0
@@ -291,6 +300,8 @@ class Mp3Player(private val context: Context) {
 
     /** Release the player and delete the downloaded file. Runs on the HandlerThread only. */
     private fun releaseNow() {
+        effects?.release()
+        effects = null
         try { mp?.release() } catch (_: Exception) {}
         mp = null
         currentFile?.let { try { it.delete() } catch (_: Exception) {} }

@@ -260,6 +260,7 @@ class ControlServer @Inject constructor(
         playback.applyAudioSettings()
         bt.retune()
         castEffects.retune()
+        mp3.retune()
     }
 
     private fun previewLed(name: String) {
