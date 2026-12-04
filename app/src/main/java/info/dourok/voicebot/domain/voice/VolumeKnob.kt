@@ -19,4 +19,11 @@ object VolumeKnob {
             else -> from
         }
     }
+
+    /**
+     * Knocks for a turn that cannot move the volume because it is already at the end. Up at the top:
+     * two, a "that's all" the household asked for (2026-12-04), different from any one step's knock.
+     * Down at the floor: one -- the floor is a choice made for them, not the end of the scale.
+     */
+    fun knocksAgainstEnd(up: Boolean): Int = if (up) 2 else 1
 }

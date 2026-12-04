@@ -306,7 +306,7 @@ class ControlServer @Inject constructor(
     /**
      * A turn of the household's Zigbee volume knob, [delta] detents (negative = down), sent by Home
      * Assistant. Moves one hardware step at a time and knocks once at each, at the level just set,
-     * so the ear follows the volume; against either end it knocks once where it stands. The bounds
+     * so the ear follows the volume; against the top it knocks twice where it stands, against the floor once. The bounds
      * are [VolumeKnob]'s.
      */
     private fun turnKnob(delta: Int) {
@@ -315,7 +315,10 @@ class ControlServer @Inject constructor(
         val up = delta > 0
         var at = volumeStep()
         val target = VolumeKnob.target(at, delta, max)
-        if (at == target) { Thread.sleep(sounds.playTick(up) + KNOCK_GAP_MS); return }
+        if (at == target) {
+            repeat(VolumeKnob.knocksAgainstEnd(up)) { Thread.sleep(sounds.playTick(up) + END_KNOCK_GAP_MS) }
+            return
+        }
         while (at != target) {
             at += if (up) 1 else -1
             applyVolumeStep(at)
@@ -942,6 +945,7 @@ class ControlServer @Inject constructor(
         private const val PYTUBE_PORT = 114   // services/pytube_api.py binds this
         const val PORT = 8088
         private const val KNOCK_GAP_MS = 40L   // between one step's knock and the next step
+        private const val END_KNOCK_GAP_MS = 110L   // a double knock against the end: two, not a smear
         private const val KNOB_BACKLOG = 16     // turns waiting behind the one knocking now
         /** Phrase that makes the server's get_news_bulletin tool fire. Shared with
          * NewsAlarmReceiver so the button and the daily alarm cannot drift apart. */

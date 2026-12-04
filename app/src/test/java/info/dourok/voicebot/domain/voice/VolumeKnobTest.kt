@@ -41,4 +41,12 @@ class VolumeKnobTest {
 
     @Test
     fun `a stream with no steps is left alone`() = assertEquals(5, VolumeKnob.target(current = 5, delta = 1, max = 0))
+
+    @Test
+    fun `turned up past the top it knocks twice, so the ear hears there is no more`() =
+        assertEquals(2, VolumeKnob.knocksAgainstEnd(up = true))
+
+    @Test
+    fun `turned down at the floor it knocks once, as before`() =
+        assertEquals(1, VolumeKnob.knocksAgainstEnd(up = false))
 }
