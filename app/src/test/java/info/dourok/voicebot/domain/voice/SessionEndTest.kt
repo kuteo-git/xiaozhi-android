@@ -67,4 +67,21 @@ class SessionEndTest {
         assertTrue(SessionEnd.closedChannelEndsSession(awake = true))
         assertFalse(SessionEnd.closedChannelEndsSession(awake = false))
     }
+
+    /**
+     * Measured on the R1, 2026-12-04: `/api/say`, then `/api/voice/sleep` 2 s later while the reply
+     * was on its way. 0.08 s after the sleep the state read IDLE, 0.18 s after it SPEAKING, and it
+     * stayed SPEAKING with voice_awake=false for good: the reply's frames still in flight flipped it
+     * back, and nothing ends a session that is no longer awake. A sleep sent before the reply
+     * (0.3 s) stayed IDLE.
+     */
+    @Test
+    fun `server audio arriving after the session ended does not make the runtime speak`() {
+        assertFalse(SessionEnd.serverAudioMeansSpeaking(awake = false))
+    }
+
+    @Test
+    fun `server audio during a session means the runtime is speaking`() {
+        assertTrue(SessionEnd.serverAudioMeansSpeaking(awake = true))
+    }
 }

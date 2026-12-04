@@ -131,7 +131,7 @@ class VoiceAssistant @Inject constructor(
                 // deliberately keep streaming so the user's barge-in command is captured.
                 if (now > suppressSpeakingUntil) {
                     micGateUntil = now + MIC_GATE_TAIL_MS  // speaker is emitting -> mute mic stream
-                    state.value = VoiceState.SPEAKING
+                    if (SessionEnd.serverAudioMeansSpeaking(isAwake)) state.value = VoiceState.SPEAKING
                 }
             }
             // Do NOT open the channel yet -> connect only on wake (avoids idle timeout).
@@ -353,7 +353,7 @@ class VoiceAssistant @Inject constructor(
                     aborted = false
                     val willSet = state.value != VoiceState.LISTENING || state.value == VoiceState.IDLE
                     Log.i(TAG, "tts start: state=${state.value} willSetSpeaking=$willSet t=${System.currentTimeMillis()}")
-                    if (willSet) {
+                    if (willSet && SessionEnd.serverAudioMeansSpeaking(isAwake)) {
                         state.value = VoiceState.SPEAKING
                     }
                 }

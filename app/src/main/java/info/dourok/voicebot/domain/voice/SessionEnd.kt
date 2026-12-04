@@ -54,4 +54,15 @@ object SessionEnd {
      * would sound the end-of-session chime a second time.
      */
     fun closedChannelEndsSession(awake: Boolean): Boolean = awake
+
+    /**
+     * Audio from the server just arrived (a played chunk, or a `tts start`). Is the runtime now
+     * speaking?
+     *
+     * Only while a session is awake. A sleep does not stop the reply already on its way: its frames
+     * keep arriving for a moment, and taking them for speech set SPEAKING after the sleep had set
+     * IDLE -- where it then stayed, since nothing ends a session that is not awake (measured on the
+     * R1, 2026-12-04: IDLE 0.08 s after the sleep, SPEAKING 0.18 s after, voice_awake=false for good).
+     */
+    fun serverAudioMeansSpeaking(awake: Boolean): Boolean = awake
 }
