@@ -13,7 +13,7 @@ import info.dourok.voicebot.domain.voice.SoundEffects
  *  - playWake() = "start of request" = res/raw/start_of_request.wav  (mọi sự kiện "bắt đầu")
  *  - playStop() = "end of request"   = res/raw/end_of_request.wav    (mọi sự kiện "kết thúc")
  *  - playTick(up) = res/raw/tick_up.wav / tick_down.wav: a ~90ms synthesized woodblock knock
- *    (1250 / 820 Hz), one per step the volume knob turns.
+ *    (1250 / 820 Hz), one per step the volume knob turns, played through [KnockStream].
  * Đổi âm: thay file wav trong res/raw (PCM16; sample-rate đọc từ header nên rate nào cũng được).
  */
 class AudioTrackSoundEffects(context: Context) : SoundEffects {
@@ -25,7 +25,16 @@ class AudioTrackSoundEffects(context: Context) : SoundEffects {
 
     override fun playWake(): Long = play(startPcm)
     override fun playStop(): Long = play(endPcm)
-    override fun playTick(up: Boolean): Long = play(if (up) tickUpPcm else tickDownPcm)
+    private val knocks: KnockStream? = tickUpPcm?.let { KnockStream(it.sr) }
+
+    /** Into the knob's [KnockStream], not a track of its own: one of its own was never heard. */
+    override fun playTick(up: Boolean): Long {
+        val p = (if (up) tickUpPcm else tickDownPcm) ?: return 0L
+        val stream = knocks ?: return 0L
+        if (p.sr != tickUpPcm?.sr) return play(p)
+        stream.play(p.data)
+        return p.data.size * 1000L / p.sr
+    }
 
     private class Pcm(val data: ShortArray, val sr: Int)
 
