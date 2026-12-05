@@ -55,6 +55,19 @@ https://github.com/user-attachments/assets/1ee53869-1987-4e1f-a64a-26c7c0ec032f
   pair with it, and play music into its speaker. The ROM's own A2DP sink plays the stream; the app only
   makes the box discoverable, answers that one pairing request inside the window, and shows who is
   streaming in. *Not yet tested on the device.*
+- **Home Assistant speaker** — a second player, separate from the voice runtime, behind `/api/mp3/*`.
+  Home Assistant drives it as `media_player.r1_direct` (the `r1_player` component in robot-esp32).
+  The R1's link to the HA host resets during audio transfers, so HA pushes the clip in the request
+  body (`/api/mp3/push`) and the app writes it to disk before playing it. The panel's EQ and
+  loudness apply to it.
+- **Volume knob** — `/api/volume/step?delta=±N` moves the volume one hardware step at a time and
+  knocks once per step: a high woodblock going up, a low one going down. Turned up past the top it
+  knocks twice. A turn down stops at the lowest step, never at silence, because a silent speaker
+  reads to the grandparents as a broken one. Built for the household's Zigbee knob (Home Assistant
+  automation `button.r1`).
+- **EQ on casts** — music cast to the R1 over DLNA or AirPlay gets the panel's equalizer and
+  loudness. The ROM plays a cast inside `mediaserver`, not in this app, so the app reads the cast's
+  audio session from `dumpsys media.audio_flinger` once a second and attaches its effects to it.
 - **On-device web control panel** (port `8088`) — configure the server, wake engine, LLM and Home
   Assistant integration, run a live A/B mic test, follow the app's activity log and view chat
   history, all from a browser — no rebuild required. See [Control panel](#control-panel-port-8088) below.
@@ -241,6 +254,15 @@ rebuilding it. Open `http://<device-ip>:8088` from any browser on the same netwo
 | `/api/logs/clear` | POST | Clear the in-memory activity log |
 | `/api/news/save` | POST | Save the whole Bản tin card (JSON body); re-arms the alarm and forwards the checklist to the server |
 | `/api/news/test` | POST | Play the bulletin now (sends the same typed query the alarm does) |
+| `/api/voice/sleep` | GET | End the current session, as the button does; nothing happens when idle |
+| `/api/wake/enable?on=0\|1` | GET | Switch the wake word off or on (`wake_enabled` in `/api/state`). The button, typed text and the bulletin alarm still wake |
+| `/api/volume/step?delta=` | GET | Move the volume by `delta` hardware steps, knocking once per step (twice against the top) |
+| `/api/media/queue` | POST | Replace what plays after the current song without cutting it off. Body `{"items":[...]}` |
+| `/api/mp3/play?url=&title=` | GET | Home Assistant player: fetch `url` and play it |
+| `/api/mp3/push?title=` | POST | Home Assistant player: play the audio sent as the request body |
+| `/api/mp3/pause`, `/resume`, `/stop` | GET | Home Assistant player controls |
+| `/api/mp3/seek?position_s=`, `/api/mp3/volume?level=` | GET | Seek to a second; set the player's own level (0–100) |
+| `/api/mp3/state` | GET | `state` (playing, paused, buffering, stopped, ended, error), `title`, `url`, `position_s`, `duration_s`, `volume`, `error` |
 
 Secrets (API keys, HA tokens) are never echoed back in full — `/api/state` reports only whether a
 value `*_set` is present, and the panel masks them in the UI.
