@@ -44,8 +44,9 @@ https://github.com/user-attachments/assets/1ee53869-1987-4e1f-a64a-26c7c0ec032f
 - **LED feedback** — the R1 LED ring lights up in different colors for listening / speaking / music,
   via the `msgcenter` system service.
 - **Boot start** — launches automatically on device boot.
-- **Music** — the server streams music (e.g. YouTube via a pytube service) back as normal audio, in
-  stereo at 48 kHz.
+- **Music** — the server streams music (YouTube, through
+  [HA-Youtube](https://github.com/kuteo-git/HA-Youtube)'s server) back as normal audio, in stereo at
+  48 kHz.
 - **Bluetooth audio out** — pair a speaker or headphones from the control panel and every sound the
   box makes goes there instead: replies, music and the bulletin. Scan, pair, connect, disconnect,
   forget, and an auto-reconnect that reaches for the last speaker at startup and when it comes back
@@ -324,6 +325,14 @@ Reused from the stock R1 app (placed under `app/src/main/jniLibs/`):
 - `libsnowboy-detect-android.so` + `assets/snowboy/{alexa2.umdl,common.res}` — "Alexa" wake word.
 - `libmicro_wake_word_jni.so` — "OK Nabu" wake word (microWakeWord). Selectable at runtime from the
   control panel's Setup tab.
+
+## Related repositories
+
+| Repository | What it is | Needed here? |
+|---|---|---|
+| [robot-esp32](https://github.com/kuteo-git/robot-esp32) | The voice assistant server this app talks to: speech recognition, the language model, tools | Yes. Its [`SETUP.md`](https://github.com/kuteo-git/robot-esp32/blob/main/SETUP.md) installs it |
+| [vieneu-server](https://github.com/kuteo-git/vieneu-server) | Vietnamese text to speech, called by robot-esp32 | Yes, through robot-esp32 |
+| [HA-Youtube](https://github.com/kuteo-git/HA-Youtube) | YouTube playlists on Home Assistant speakers, the R1 included through `r1_player` | Only for music from Home Assistant or by voice |
 
 ## Credits
 
