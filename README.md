@@ -56,7 +56,8 @@ https://github.com/user-attachments/assets/1ee53869-1987-4e1f-a64a-26c7c0ec032f
   makes the box discoverable, answers that one pairing request inside the window, and shows who is
   streaming in. *Not yet tested on the device.*
 - **Home Assistant speaker** — a second player, separate from the voice runtime, behind `/api/mp3/*`.
-  Home Assistant drives it as `media_player.r1_direct` (the `r1_player` component in robot-esp32).
+  Home Assistant drives it as `media_player.r1_direct` with the `r1_player` component in this
+  repository ([custom_components/r1_player](custom_components/r1_player), installable from HACS).
   The R1's link to the HA host resets during audio transfers, so HA pushes the clip in the request
   body (`/api/mp3/push`) and the app writes it to disk before playing it. The panel's EQ and
   loudness apply to it.
