@@ -18,6 +18,29 @@ replacement for its stock firmware app, but it is a standard Android app and run
 
 https://github.com/user-attachments/assets/1ee53869-1987-4e1f-a64a-26c7c0ec032f
 
+## Quick start
+
+1. Set up the server, [robot-esp32](https://github.com/kuteo-git/robot-esp32), with its
+   [`SETUP.md`](https://github.com/kuteo-git/robot-esp32/blob/main/SETUP.md). It needs
+   [vieneu-server](https://github.com/kuteo-git/vieneu-server) for the voice.
+2. Download the APK from the [latest release](https://github.com/kuteo-git/xiaozhi-android/releases/latest),
+   or build it yourself ([Build](#build)).
+3. Install it on the R1 over Wi-Fi:
+
+   ```bash
+   adb connect <r1-ip>:5555
+   adb -s <r1-ip>:5555 push xiaozhi-android-<version>.apk /data/local/tmp/rc.apk
+   adb -s <r1-ip>:5555 shell pm install -r /data/local/tmp/rc.apk
+   ```
+
+4. Open `http://<r1-ip>:8088` in a browser. In the Setup tab, set the OTA URL to
+   `http://<server-ip>:8003/xiaozhi/ota/`.
+5. Say the wake word ("Alexa" by default) and ask something.
+
+To play Home Assistant's announcements and music on the R1, install the `r1_player` integration from
+this repository through HACS ([its README](custom_components/r1_player/README.md)). For YouTube
+playlists on the R1, add [HA-Youtube](https://github.com/kuteo-git/HA-Youtube) too.
+
 ## Features
 
 - **Wake word** — on-device detection, selectable between three engines: [Snowboy](https://github.com/Kitt-AI/snowboy)
