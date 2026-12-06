@@ -185,7 +185,11 @@ class WebsocketProtocol(private val deviceInfo: DeviceInfo,
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 Log.i(TAG, "WebSocket closing: $code: $reason")
-                super.onClosing(webSocket, code, reason)
+                // OkHttp does not answer a close frame on its own. Unanswered, the server waited out
+                // its 10 s close timeout and then reset the socket; for those 10 s this side still
+                // believed the session open, so a chat or a wake sent in that window was swallowed
+                // and the session then died on ECONNRESET. Answering lets onClosed end it at once.
+                webSocket.close(1000, null)
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 isOpen = false
