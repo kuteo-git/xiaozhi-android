@@ -1,7 +1,7 @@
 {
   "domain": "r1_player",
   "name": "R1 Player",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "documentation": "https://github.com/kuteo-git/xiaozhi-android/tree/main/custom_components/r1_player",
   "issue_tracker": "https://github.com/kuteo-git/xiaozhi-android/issues",
   "dependencies": [],
