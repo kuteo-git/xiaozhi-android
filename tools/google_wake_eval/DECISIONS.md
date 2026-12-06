@@ -37,3 +37,27 @@ threshold = 1 - 0.5 x sensitivity, sensitivity 0..1, higher = easier. Default 0.
 - Not done: a spoken "Ok Google" into the R1's microphone (night, the speaker was kept at volume 0).
 
 Data paths in the scripts point at robot-esp32/services/wakeword_training/data. Run: `python gen_pos.py pos`, `python evalg2.py`, `python rules.py`.
+
+## Early finalize (2026-12-06)
+Symptom: the chime came 1-3 s after "Ok Google". On the R1 (a clip played through its own speaker, 5 runs):
+"google" ends -> wake 1.05-1.21 s; the Vosk worker had no lag, the final decode took ~120 ms, the chime
+call ~10 ms. The bulk is Vosk closing an utterance only after ~0.8 s of silence (`latency.py`: median
+0.78 s on the Mac), and not at all while the user goes on into the request. vosk-android 0.3.47 has
+no endpointer setting.
+
+Rule now (`GoogleWakeStream`): once the partial opens with the phrase for 3 frames running (180 ms),
+force FinalResult() and judge it as before. `early.py`, same 366 positives and 9.4 h of negatives:
+
+| rule | wake after "google" ends | detect EN clean / 15 dB / 5 dB | VI 5 dB | false wakes/h | real VI speech/h |
+|---|---|---|---|---|---|
+| final only | +0.78 s | 111 / 96 / 72 of 114 | 8/8 | 0.8 | 0 |
+| early, 1 frame | -0.15 s | 101 / 84 / 56 | 6/8 | 1.5 | 2.4 |
+| early, 2 frames | -0.09 s | 111 / 94 / 72 | 6/8 | 2.5 | 3.7 |
+| **early, 3 frames (chosen)** | **-0.03 s** | 110 / 95 / 73 | 6/8 | 1.8 | 1.2 |
+| early 3, threshold 0.95 | -0.03 s | 111 / 95 / 72 | 6/8 | 1.4 | 1.2 |
+
+A stricter threshold does not separate: the false "ok google"s score near 1.0. The user chose speed
+over the extra ~1 false wake an hour of continuous talk. On the R1 the clip played through the speaker
+woke 1.81-2.08 s after the clip started, against 2.46-2.62 s before (~0.55 s sooner): the forced final
+decode takes 270-400 ms there, and the worker went from 11-12% to 16% of total CPU. Self-test agrees
+with the Mac on 22/22 clips, wake time included.

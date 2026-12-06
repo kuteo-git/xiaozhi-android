@@ -29,3 +29,45 @@ fun googleWakeFires(resultJson: String, threshold: Double): Boolean {
     }
     return minOf(firstScore, second.optDouble("conf", 0.0)) >= threshold
 }
+
+/** The part of a Vosk recognizer the wake rule reads, so the rule can run on a script in tests. */
+interface WakeRecognizer {
+    fun accept(frame: ByteArray, size: Int): Boolean
+    fun result(): String
+    fun partial(): String
+    fun finalResult(): String
+}
+
+/**
+ * The wake rule over a stream of frames. A final result is judged as it comes. Vosk only closes an
+ * utterance after ~0.8 s of silence, and not at all while the user goes straight on into the request,
+ * so once the partial has opened with the phrase for [EARLY_FINAL_FRAMES] frames running the
+ * utterance is closed there and judged. Measured on the Mac (tools/google_wake_eval): the wake comes
+ * ~0.8 s sooner, detection is unchanged, false wakes go from ~0.8 to ~1.4-1.8 an hour of talk.
+ */
+class GoogleWakeStream(private val r: WakeRecognizer, private val threshold: () -> Double) {
+    private var streak = 0
+
+    fun accept(frame: ByteArray): Boolean {
+        val json = if (r.accept(frame, frame.size)) {
+            r.result()
+        } else {
+            streak = if (opensWithWakePhrase(JSONObject(r.partial()).optString("partial"))) streak + 1 else 0
+            if (streak < EARLY_FINAL_FRAMES) return false
+            r.finalResult()
+        }
+        streak = 0
+        return googleWakeFires(json, threshold())
+    }
+
+    fun reset() { streak = 0 }
+
+    companion object {
+        const val EARLY_FINAL_FRAMES = 3
+    }
+}
+
+internal fun opensWithWakePhrase(partial: String): Boolean {
+    val words = partial.trim().split(' ')
+    return words.size >= 2 && words[0] in setOf("ok", "okay", "hey") && words[1] == "google"
+}

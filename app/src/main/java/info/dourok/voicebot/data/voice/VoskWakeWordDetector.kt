@@ -10,7 +10,6 @@ import org.vosk.LibVosk
 import org.vosk.LogLevel
 import org.vosk.Model
 import org.vosk.Recognizer
-import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -18,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * "Ok Google" / "Okay Google" / "Hey Google" wake detector: Vosk's English model restricted to those
- * phrases by a grammar. Detection happens only on a final result, i.e. after Vosk hears the phrase end.
+ * phrases by a grammar. [GoogleWakeStream] decides, closing the utterance early once the phrase is heard.
  *
  * Vosk is far too slow for the main thread on this CPU, and process() is called there every 60 ms
  * frame, so frames are copied to one worker thread and the detection comes back through [fired].
@@ -28,6 +27,7 @@ class VoskWakeWordDetector(context: Context) : WakeWordDetector {
 
     // Touched only on the worker after it is published.
     @Volatile private var recognizer: Recognizer? = null
+    @Volatile private var stream: GoogleWakeStream? = null
     private var model: Model? = null
 
     private val fired = AtomicBoolean(false)
@@ -46,7 +46,9 @@ class VoskWakeWordDetector(context: Context) : WakeWordDetector {
             val m = Model(path)
             model = m
             loadedModel = m
-            recognizer = Recognizer(m, SAMPLE_RATE, GOOGLE_GRAMMAR).apply { setWords(true) }
+            val r = Recognizer(m, SAMPLE_RATE, GOOGLE_GRAMMAR).apply { setWords(true) }
+            stream = GoogleWakeStream(VoskRecognizer(r), ::currentThreshold)
+            recognizer = r
             Log.i(TAG, "vosk ready")
             AppLog.i("Vosk (Ok Google) sẵn sàng")
         } catch (e: Throwable) {
@@ -72,18 +74,15 @@ class VoskWakeWordDetector(context: Context) : WakeWordDetector {
 
     private fun feed(frame: ByteArray, gen: Int, mayFire: Boolean) {
         queuedBytes.addAndGet(-frame.size)
-        val r = recognizer ?: return
+        val s = stream ?: return
         if (gen != generation.get()) return
-        if (!r.acceptWaveForm(frame, frame.size)) return
-        val json = r.result
-        val sensitivity = Settings.googleSensitivity.toDoubleOrNull() ?: AppConfig.GOOGLE_SENSITIVITY.toDouble()
-        if (mayFire && googleWakeFires(json, googleThreshold(sensitivity)) && gen == generation.get()) fired.set(true)
+        if (s.accept(frame) && mayFire && gen == generation.get()) fired.set(true)
     }
 
     override fun reset() {
         generation.incrementAndGet()
         fired.set(false)
-        worker.execute { recognizer?.reset() }
+        worker.execute { recognizer?.reset(); stream?.reset() }
     }
 
     override fun setStrict(strict: Boolean) { this.strict = strict }
@@ -97,31 +96,33 @@ class VoskWakeWordDetector(context: Context) : WakeWordDetector {
          */
         fun selfTest(pcm: ByteArray): JSONObject? {
             val m = loadedModel ?: return null
-            val threshold = googleThreshold(Settings.googleSensitivity.toDoubleOrNull() ?: AppConfig.GOOGLE_SENSITIVITY.toDouble())
-            val results = JSONArray()
-            var fires = false
+            var wakeAt = -1.0
             Recognizer(m, SAMPLE_RATE, GOOGLE_GRAMMAR).use { r ->
                 r.setWords(true)
-                fun take(json: String) {
-                    val o = JSONObject(json)
-                    if ((o.optJSONArray("result")?.length() ?: 0) == 0) return
-                    results.put(o)
-                    if (googleWakeFires(json, threshold)) fires = true
-                }
+                val s = GoogleWakeStream(VoskRecognizer(r), ::currentThreshold)
                 var i = 0
-                while (i < pcm.size) {
+                while (i < pcm.size && wakeAt < 0) {
                     val n = minOf(1920, pcm.size - i)
-                    if (r.acceptWaveForm(pcm.copyOfRange(i, i + n), n)) take(r.result)
+                    if (s.accept(pcm.copyOfRange(i, i + n))) wakeAt = (i + n) / 32000.0
                     i += n
                 }
-                take(r.finalResult)
             }
-            return JSONObject().put("fires", fires).put("threshold", threshold).put("results", results)
+            return JSONObject().put("fires", wakeAt >= 0).put("threshold", currentThreshold()).put("wake_at_s", wakeAt)
         }
+
+        private fun currentThreshold(): Double =
+            googleThreshold(Settings.googleSensitivity.toDoubleOrNull() ?: AppConfig.GOOGLE_SENSITIVITY.toDouble())
 
         private const val TAG = "VoskWake"
         private const val SAMPLE_RATE = 16000f
         // ~1 s of 16 kHz PCM16; beyond it the CPU is not keeping up and old audio is worthless.
         private const val MAX_QUEUED_BYTES = 32000
     }
+}
+
+private class VoskRecognizer(private val r: Recognizer) : WakeRecognizer {
+    override fun accept(frame: ByteArray, size: Int) = r.acceptWaveForm(frame, size)
+    override fun result(): String = r.result
+    override fun partial(): String = r.partialResult
+    override fun finalResult(): String = r.finalResult
 }
