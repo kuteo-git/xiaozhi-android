@@ -12,6 +12,7 @@ import fi.iki.elonen.NanoHTTPD.newFixedLengthResponse
 import info.dourok.voicebot.data.Settings
 import info.dourok.voicebot.data.cast.CastEffects
 import info.dourok.voicebot.data.maskApiKey
+import info.dourok.voicebot.data.voice.VoskModelStore
 import info.dourok.voicebot.domain.bluetooth.BtController
 import info.dourok.voicebot.domain.bluetooth.BtResult
 import info.dourok.voicebot.domain.voice.AudioPlayback
@@ -103,7 +104,11 @@ class ControlServer @Inject constructor(
             "/api/mic/rec.wav" -> serveWav()
             "/api/setup/llm" -> { handleSet(session); json("""{"ok":true}""") }  // legacy alias, unused by control.html
             "/api/setup/wake" -> {
-                session.parameters["engine"]?.firstOrNull()?.let { Settings.wakeEngine = it }
+                session.parameters["engine"]?.firstOrNull()?.let {
+                    Settings.wakeEngine = it
+                    // Start the model download now so the panel shows progress before the restart.
+                    if (it == "google") VoskModelStore.ensure(context)
+                }
                 json("""{"ok":true}""")
             }
             "/api/setup/server" -> json(handleSetupServer(session))
@@ -129,6 +134,12 @@ class ControlServer @Inject constructor(
                 else { knob.execute { turnKnob(delta) }; json("""{"ok":true}""") }
             }
             "/api/voice/sleep" -> { VoiceCommands.flow.tryEmit(VoiceCommands.Command.Sleep); json("""{"ok":true}""") }
+            "/api/wake/selftest" -> {
+                // 16 kHz mono PCM16 WAV at ?url=; the 44-byte header is skipped.
+                val pcm = java.net.URL(param(session, "url")).openStream().use { it.readBytes() }.drop(44).toByteArray()
+                val r = info.dourok.voicebot.data.voice.VoskWakeWordDetector.selfTest(pcm)
+                json(r?.toString() ?: """{"ok":false,"error":"vosk model not loaded"}""")
+            }
             "/api/wake/enable" -> {
                 Settings.wakeEnabled = param(session, "on") == "1"
                 json("""{"ok":true}""")
@@ -236,8 +247,9 @@ class ControlServer @Inject constructor(
         when (key) {
             "wake_sensitivity" -> Settings.wakeSensitivity = v
             "wake_sensitivity_speaking" -> Settings.wakeSensitivitySpeaking = v
-            "mai_oi_threshold" -> Settings.maiOiThreshold = v
-            "mai_oi_threshold_speaking" -> Settings.maiOiThresholdSpeaking = v
+            "nabu_cutoff" -> Settings.nabuCutoff = v
+            "google_sensitivity" -> Settings.googleSensitivity = v
+            "vosk_model_url" -> Settings.voskModelUrl = v
             "mic_gain" -> v.toFloatOrNull()?.let { Settings.micGain = it }
             "mic_source" -> v.toIntOrNull()?.let { Settings.micSource = it }
             "agc_enabled" -> Settings.agcEnabled = v == "true"
@@ -352,8 +364,10 @@ class ControlServer @Inject constructor(
         val o = JSONObject()
         o.put("wake_sensitivity", Settings.wakeSensitivity)
         o.put("wake_sensitivity_speaking", Settings.wakeSensitivitySpeaking)
-        o.put("mai_oi_threshold", Settings.maiOiThreshold)
-        o.put("mai_oi_threshold_speaking", Settings.maiOiThresholdSpeaking)
+        o.put("nabu_cutoff", Settings.nabuCutoff)
+        o.put("google_sensitivity", Settings.googleSensitivity)
+        o.put("vosk_model", VoskModelStore.status(context).wire)
+        o.put("vosk_model_progress", VoskModelStore.progress)
         o.put("mic_gain", Settings.micGain.toDouble())
         o.put("mic_source", Settings.micSource)
         o.put("agc_enabled", Settings.agcEnabled)

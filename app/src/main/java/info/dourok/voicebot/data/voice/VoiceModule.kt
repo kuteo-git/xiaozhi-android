@@ -24,7 +24,7 @@ object VoiceModule {
     fun provideWakeWordDetector(@ApplicationContext context: Context): WakeWordDetector =
         when (Settings.wakeEngine) {
             "nabu" -> MicroWakeWordDetector(context)
-            "mai_oi" -> MaiOiWakeWordDetector(context)
+            "google" -> VoskWakeWordDetector(context)
             else -> SnowboyWakeWordDetector(context)
         }
 

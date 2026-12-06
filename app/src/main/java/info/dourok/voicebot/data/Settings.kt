@@ -24,15 +24,17 @@ object Settings {
         get() = prefs.getString("wake_sensitivity_speaking", AppConfig.WAKE_SENSITIVITY_SPEAKING)!!
         set(v) = prefs.edit().putString("wake_sensitivity_speaking", v).apply()
 
-    /** "Mai ơi" detection threshold, 0..1. Wider real-world margin than Snowboy's sensitivity. */
-    var maiOiThreshold: String
-        get() = prefs.getString("mai_oi_threshold", AppConfig.MAI_OI_THRESHOLD)!!
-        set(v) = prefs.edit().putString("mai_oi_threshold", v).apply()
+    var nabuCutoff: String
+        get() = prefs.getString("nabu_cutoff", AppConfig.NABU_CUTOFF)!!
+        set(v) = prefs.edit().putString("nabu_cutoff", v).apply()
 
-    /** "Mai ơi" threshold khi đang nói/nghe nhạc (stricter, tương tự wakeSensitivitySpeaking). */
-    var maiOiThresholdSpeaking: String
-        get() = prefs.getString("mai_oi_threshold_speaking", AppConfig.MAI_OI_THRESHOLD_SPEAKING)!!
-        set(v) = prefs.edit().putString("mai_oi_threshold_speaking", v).apply()
+    var googleSensitivity: String
+        get() = prefs.getString("google_sensitivity", AppConfig.GOOGLE_SENSITIVITY)!!
+        set(v) = prefs.edit().putString("google_sensitivity", v).apply()
+
+    var voskModelUrl: String
+        get() = prefs.getString("vosk_model_url", AppConfig.VOSK_MODEL_URL)!!
+        set(v) = prefs.edit().putString("vosk_model_url", v).apply()
 
     var micGain: Float
         get() = prefs.getFloat("mic_gain", AppConfig.MIC_GAIN)
@@ -121,7 +123,7 @@ object Settings {
         get() = prefs.getString("ws_token", "")!!
         set(v) = prefs.edit().putString("ws_token", v).apply()
 
-    /** Wake engine: "alexa" (snowboy), "nabu" (microWakeWord), or "mai_oi". Changing needs an app restart. */
+    /** Wake engine: "alexa" (snowboy), "nabu" (microWakeWord), or "google" (Vosk). Changing needs an app restart. */
     var wakeEngine: String
         get() = prefs.getString("wake_engine", "alexa")!!
         set(v) = prefs.edit().putString("wake_engine", v).apply()

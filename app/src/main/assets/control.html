@@ -318,9 +318,6 @@ input[type=range]:active::-webkit-slider-thumb{box-shadow:0 0 0 5px rgba(232,69,
 .segsel button{flex:1;border:0;background:none;color:var(--mut);padding:6px 4px;
   border-radius:6px;font-weight:600;font-size:12px;cursor:pointer;transition:.15s;}
 .segsel button.on{background:var(--grad);color:#fff;}
-/* Second line inside a segmented option ("Nabi ơi" / "(Beta)"): a maturity tag, so it reads a
-   step quieter than the label it hangs under and never competes with it. */
-.seg-tag{display:block;font-size:9.5px;font-weight:600;opacity:.62;line-height:1.25;margin-top:1px;}
 
 /* ── SELECT ────────────────────────────────────── */
 /* Native arrow dropped for a drawn one: the stock control renders its arrow hard against the
@@ -704,7 +701,7 @@ select:active,select:focus{box-shadow:0 0 0 4px var(--grad-dim);}
 
     <div class="card">
       <div class="ch"><span class="icon-badge ib-wake"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="4" cy="16" r="1.3" fill="currentColor" stroke="none"/><path d="M7 13a6 6 0 018 0"/><path d="M9.3 15.3a3 3 0 014 0"/></svg></span><h2>Wake word</h2></div>
-      <div class="row"><label>Engine</label><div class="segsel" style="flex:1"><button id="weAlexa" onclick="setWake('alexa')">Alexa</button><button id="weNabu" onclick="setWake('nabu')">OK Nabu</button><button id="weMaiOi" onclick="setWake('mai_oi')">Nabi ơi<span class="seg-tag">(Beta)</span></button></div></div>
+      <div class="row"><label>Engine</label><div class="segsel" style="flex:1"><button id="weAlexa" onclick="setWake('alexa')">Alexa</button><button id="weNabu" onclick="setWake('nabu')">OK Nabu</button><button id="weGoogle" onclick="setWake('google')">Ok Google</button></div></div>
       <div class="hint">Đổi engine cần restart app. Ngưỡng/độ nhạy bên dưới là của engine đang chọn.</div>
 
       <!-- Alexa (Snowboy): tunable sensitivity -->
@@ -715,17 +712,17 @@ select:active,select:focus{box-shadow:0 0 0 4px var(--grad-dim);}
         <div class="hint">Độ nhạy riêng khi robot đang nói hoặc phát nhạc. Nên đặt thấp hơn độ nhạy bình thường để tránh tự thức.</div>
       </div>
 
-      <!-- OK Nabu: cutoff is compiled into libmicro_wake_word_jni.so -> nothing to tune -->
+      <!-- OK Nabu (microWakeWord): probability cutoff -->
       <div id="nabuWake">
-        <div class="hint">OK Nabu dùng ngưỡng cố định dựng sẵn trong thư viện — không chỉnh được.<details><summary>Chi tiết</summary><p>Đó cũng là lý do nó rất ổn định. Nếu bị tự thức hoặc khó gọi, hãy đổi sang engine khác.</p></details></div>
+        <div class="row"><label>Ngưỡng</label><input type="range" id="nbC" min="0.5" max="1" step="0.01"><span class="val" id="nbCv">–</span></div>
+        <div class="hint">Cao hơn = khó kích hoạt hơn. Mức 0.97 là mức ESPHome dùng cho model này. Hạ xuống nếu gọi mãi không nghe, tăng lên nếu bị tự thức.</div>
       </div>
 
-      <!-- Nabi ơi (microWakeWord, beta): tunable score threshold -->
-      <div id="maiOiWake">
-        <div class="row"><label>Ngưỡng</label><input type="range" id="moT" min="0" max="1" step="0.05"><span class="val" id="moTv">–</span></div>
-        <div class="hint">Đây là NGƯỠNG điểm số, không phải độ nhạy: thấp hơn = dễ kích hoạt hơn. Mức 0.5 là cân bằng.<details><summary>Chi tiết</summary><p>NGƯỢC hướng với "Độ nhạy" của Alexa — cao hơn = chặt hơn (khó kích hoạt hơn). Điểm thật đo được: dương ~0.95-1.0, âm khó ~0.00-0.02.</p></details></div>
-        <!-- speaking-threshold hidden: barge-in-while-speaking is disabled for Nabi ơi, so this is a dead knob -->
-        <div style="display:none"><div class="row"><label>Khi phát âm</label><input type="range" id="moTs" min="0" max="1" step="0.05"><span class="val" id="moTsv">–</span></div></div>
+      <!-- Ok Google (Vosk grammar recognizer): sensitivity + model download status -->
+      <div id="googleWake">
+        <div class="row"><label>Độ nhạy</label><input type="range" id="ggS" min="0" max="1" step="0.05"><span class="val" id="ggSv">–</span></div>
+        <div class="hint">Cao hơn = dễ đánh thức hơn. Hạ xuống nếu loa tự thức. Nói "Ok Google", "Okay Google" hoặc "Hey Google" (đọc tiếng Anh). Lần đầu chọn engine này, máy tải một model giọng nói tiếng Anh khoảng 40 MB, rồi cần restart app.</div>
+        <div class="hint" id="ggStat">–</div>
       </div>
     </div>
 
@@ -1176,8 +1173,9 @@ function render(s){
   // Display-only (reflect saved state; not user-editable inputs) — safe to refresh each poll.
   activateSeg(WAKE_SEG_IDS,WAKE_SEG_ID[s.wake_engine||'alexa']);
   wakeUI(s.wake_engine||'alexa');
-  $('moT').value=parseFloat(s.mai_oi_threshold||'0.5');$('moTv').textContent=s.mai_oi_threshold||'0.5';
-  $('moTs').value=parseFloat(s.mai_oi_threshold_speaking||'0.5');$('moTsv').textContent=s.mai_oi_threshold_speaking||'0.5';
+  $('nbC').value=parseFloat(s.nabu_cutoff||'0.97');$('nbCv').textContent=s.nabu_cutoff||'0.97';
+  $('ggS').value=parseFloat(s.google_sensitivity||'0.2');$('ggSv').textContent=s.google_sensitivity||'0.2';
+  $('ggStat').textContent=voskStatusText(s.vosk_model,s.vosk_model_progress);
   const sig=JSON.stringify(s.chat);
   if(sig!==lastSig){lastSig=sig;renderChat(s.chat);}
 }
@@ -1213,7 +1211,7 @@ function onEq(i,v){bands[i]=parseInt(v);$('g'+i).textContent=(v/100).toFixed(0);
 
 // ── Slider-binding helper ─────────────────────────
 // A range input paired with a "current value" label, pushing to the server on every drag tick, is
-// the single most repeated pattern in Settings (wake sensitivity x2, Mai ơi threshold x2, AGC
+// the single most repeated pattern in Settings (wake sensitivity x2, AGC
 // target/max-gain). One binder replaces five near-identical oninput handlers; fmt controls both
 // the label text and what's sent (some keys want the formatted string, others the raw value).
 function bindSlider(rangeId,valId,key,fmt,sendFmt){
@@ -1225,8 +1223,8 @@ $('vol').oninput=e=>{const p=volPct(e.target.value);$('volv').textContent=p+'%';
 bindSlider('lden','ldenv','loudness_mb',v=>(v/100).toFixed(1)+' dB',v=>v);
 bindSlider('ws','wsv','wake_sensitivity',fmt2);
 bindSlider('wss','wssv','wake_sensitivity_speaking',fmt2);
-bindSlider('moT','moTv','mai_oi_threshold',fmt2);
-bindSlider('moTs','moTsv','mai_oi_threshold_speaking',fmt2);
+bindSlider('nbC','nbCv','nabu_cutoff',fmt2);
+bindSlider('ggS','ggSv','google_sensitivity',fmt2);
 bindSlider('agct','agctv','agc_target',fmt2,v=>v);
 bindSlider('agcm','agcmv','agc_max_gain',fmtX,v=>v);
 $('msrc').onchange=e=>set('mic_source',e.target.value);
@@ -1300,17 +1298,22 @@ async function connectServer(){$('srvStat').textContent='Connecting…';
   try{const j=await(await fetch('/api/setup/server?ota='+encodeURIComponent($('ota').value.trim()),{method:'POST'})).json();
     $('srvStat').textContent=j.ok?('● '+j.ws_url+(j.src==='derived'?' (derived)':'')):('✗ '+j.error);}
   catch(e){$('srvStat').textContent='✗ '+e;}}
-const WAKE_SEG_ID={alexa:'weAlexa',nabu:'weNabu',mai_oi:'weMaiOi'};
+const WAKE_SEG_ID={alexa:'weAlexa',nabu:'weNabu',google:'weGoogle'};
+function voskStatusText(st,pct){
+  if(st==='downloading')return 'Đang tải model giọng nói…'+(pct>=0?' '+pct+'%':'');
+  if(st==='ready')return 'Model giọng nói đã sẵn sàng.';
+  if(st==='failed')return 'Tải model lỗi. Chọn lại Ok Google để thử lại.';
+  return 'Chưa có model giọng nói (sẽ tải khi chọn engine này).';}
 const WAKE_SEG_IDS=Object.values(WAKE_SEG_ID);
 function setWake(e){activateSeg(WAKE_SEG_IDS,WAKE_SEG_ID[e]);
   wakeUI(e);
   fetch('/api/setup/wake?engine='+e,{method:'POST'});}
 // Show only the sensitivity control that applies to the selected engine (Alexa uses wake_sensitivity;
-// Mai ơi uses mai_oi_threshold; OK Nabu has a fixed cutoff -> neither). Avoids dead sliders.
-function wakeUI(e){var a=document.getElementById('alexaWake'),n=document.getElementById('nabuWake'),m=document.getElementById('maiOiWake');
+// OK Nabu uses nabu_cutoff; Ok Google uses google_sensitivity). Avoids dead sliders.
+function wakeUI(e){var a=document.getElementById('alexaWake'),n=document.getElementById('nabuWake'),g=document.getElementById('googleWake');
   if(a)a.style.display=(e==='alexa')?'':'none';
   if(n)n.style.display=(e==='nabu')?'':'none';
-  if(m)m.style.display=(e==='mai_oi')?'':'none';}
+  if(g)g.style.display=(e==='google')?'':'none';}
 
 // ── Home Assistant device manager ─────────────────
 const HA_DOMAINS=['all','light','switch','fan','media_player','script','climate','cover'];

@@ -95,9 +95,12 @@ dependencies {
     // Embedded HTTP server for the on-device control panel (EQ / settings / chat).
     implementation("org.nanohttpd:nanohttpd:2.3.1")
 
-    // Standard TFLite runtime for the "Mai ơi" wake engine's classifier (no TFLite Micro needed —
-    // the trained model runs fine as a standard streaming/stateful TFLite graph).
-    implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    // Offline speech recognizer for the "Ok Google" wake engine (grammar-restricted, English model
+    // downloaded at runtime). vosk-android binds to its native lib through JNA, which ships as an AAR.
+    // Pinned to the pair Vosk documents: 0.3.75 + JNA 5.19.1 threw ExceptionInInitializerError in
+    // Native.register on the R1 (Android 5.1); 0.3.47 + 5.13.0 loads.
+    implementation("com.alphacephei:vosk-android:0.3.47")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
 
     testImplementation(kotlin("test"))
     testImplementation(libs.json)

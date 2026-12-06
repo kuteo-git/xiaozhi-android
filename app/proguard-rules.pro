@@ -16,6 +16,13 @@
 # snowboy JNI (libsnowboy-detect-android.so bind ai.kitt.snowboy.snowboyJNI/SnowboyDetect theo tên)
 -keep class ai.kitt.snowboy.** { *; }
 
+# Vosk ("Ok Google" engine): org.vosk.LibVosk is a JNA interface whose method names are the native symbol
+# names, and JNA reflects over Structure/Callback fields -> R8 renaming breaks it only at runtime.
+-keep class org.vosk.** { *; }
+-keep class com.sun.jna.** { *; }
+-keepclassmembers class * extends com.sun.jna.** { public *; }
+-dontwarn java.awt.**
+
 # Giữ tên file + số dòng cho stack trace crash đọc được
 -keepattributes SourceFile,LineNumberTable
 

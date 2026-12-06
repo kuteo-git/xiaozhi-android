@@ -62,10 +62,8 @@ class VoiceAssistant @Inject constructor(
 
     // While one of our own chimes (wake/stop) is physically still playing out the speaker, don't run
     // wake-word detection at all -- this device has no AEC, so the mic hears its own chime (the stop
-    // chime is 2.3s, boosted 25% gain) and the model can score that as a real wake. The "Mai ơi"
-    // model is small and can't reliably reject the stop chime acoustically (it scores ~0.98 even
-    // after retraining against it -- see robot-esp32 wakeword_training), so gating it out is the
-    // deterministic fix, not the model. Window = chime's real duration + echo-tail margin.
+    // chime is 2.3s, boosted 25% gain) and the model can score that as a real wake. Gating it
+    // out is the deterministic fix, not the model. Window = chime's real duration + echo-tail margin.
     //
     // The margin differs by chime. The WAKE chime is followed immediately by LISTENING (wake
     // detection is off while listening), so it only needs a short margin. The STOP chime returns us
@@ -80,7 +78,7 @@ class VoiceAssistant @Inject constructor(
     // listen<->reply loop: the server keeps auto-reopening the mic and ambient TV speech never lets
     // the session idle out, so the robot ends up "chatting with the TV". Bound how many back-to-back
     // auto-listen turns a single wake can spawn; after the cap it sleeps and waits for a fresh wake.
-    // A real hands-free conversation just re-says "Mai ơi" to keep going.
+    // A real hands-free conversation just re-says the wake word to keep going.
     // Blast-radius backstop: robot replies since the user last actually spoke (reset on real STT).
     // A live conversation resets this every turn, so it only trips on a genuine runaway (many replies
     // with zero user speech). Set above the max TTS segments one long answer can emit (filler + a
@@ -508,8 +506,7 @@ class VoiceAssistant @Inject constructor(
         protocol.closeAudioChannel()
         state.value = VoiceState.IDLE
         // Matches backToWake()'s reset -- without it, a wake detector with real
-        // cross-call state (e.g. MaiOiWakeWordDetector's frame accumulator + native
-        // frontend buffers) can carry stale partial state into the next listening
+        // cross-call state (e.g. the Vosk recognizer's partial utterance) can carry stale partial state into the next listening
         // session and misfire immediately on resume.
         wakeWord.reset()
     }

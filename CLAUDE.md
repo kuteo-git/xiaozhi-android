@@ -8,7 +8,7 @@ Onboarding cho AI. Đọc cùng `README.md` (human-facing, features/architecture
 ## Là gì
 Android voice client cho self-hosted **xiaozhi-esp32-server**. **Thin client**: máy chỉ thu audio,
 phát hiện wake word, stream lên server; STT/LLM/TTS chạy hết trên server (Mac mini). Fork từ
-`douo/xiaozhi-android`, viết lại theo clean-architecture, wake word (3 engine, xem bảng dưới),
+`douo/xiaozhi-android`, viết lại theo clean-architecture, wake word (4 engine, xem bảng dưới),
 nút cứng + LED.
 Chạy chính trên **PHICOMM R1** (Android 5.1.1 / API 22) thay firmware gốc.
 
@@ -37,7 +37,7 @@ $ADB -s 10.25.113.209:5555 push app/build/outputs/apk/release/app-release.apk /d
   - Release **ký bằng debug key** (cố ý, xem `app/build.gradle.kts`) → `pm install -r` đè thẳng lên bản
     đang cài, **KHÔNG cần uninstall, KHÔNG mất settings**. Đã verify: 43 thiết bị HA + ota_url còn nguyên.
   - Drawer Nhật ký vẫn chạy trong release vì `AppLog` cố tình KHÔNG đi qua `android.util.Log`.
-  - Sửa native/JNI mà thêm class → nhớ thêm keep rule vào `proguard-rules.pro` (Snowboy/Opus/microWakeWord
+  - Sửa native/JNI mà thêm class → nhớ thêm keep rule vào `proguard-rules.pro` (Snowboy/Opus/microWakeWord/Vosk+JNA
     đã có; R8 đổi tên class là JNI bind hụt, chỉ lộ ra lúc chạy chứ build vẫn xanh).
 - ⚠️ **CẢ HAI đường adb đều hay rớt qua wifi 2.4GHz**: `adb install` (stream) treo ở "waiting for device";
   `adb shell pm install` chết giữa chừng với `error: closed`. `adb push` thì ổn. → push bằng adb, **cài
@@ -60,7 +60,7 @@ $ADB -s 10.25.113.209:5555 push app/build/outputs/apk/release/app-release.apk /d
 |---|---|---|
 | Runtime | `domain/voice/VoiceAssistant.kt` | Vòng đời **wake→listen→speak**. `runAudioLoop()` (dòng ~90) collect 1 flow mic DUY NHẤT, rẽ nhánh theo state. |
 | Capture | `AudioRecorder.kt` + `data/voice/RecorderAudioCapture.kt` | 1 `AudioRecord` (16kHz mono PCM16) **giữ mic độc quyền liên tục** (bật AEC+NoiseSuppressor+AGC phần cứng theo AudioSource). |
-| Wake | `data/voice/{Snowboy,MicroWakeWord,MaiOi}WakeWordDetector.kt` | **3 engine**, chọn bằng `wake_engine` (cần restart): `alexa` = Snowboy `alexa2.umdl` (+`ai/kitt/snowboy`), `nabu` = microWakeWord "OK Nabu" (ngưỡng compile cứng trong `libmicro_wake_word_jni.so` → KHÔNG chỉnh được), `mai_oi` = "Nabi ơi" (`mai_oi/mai_oi.tflite`, chỉnh bằng `mai_oi_threshold`). Snowboy `setStrict()` khi đang SPEAKING để TTS không tự kích. ⚠️ `wake_sensitivity` (Snowboy, cao = nhạy hơn) NGƯỢC hướng với `mai_oi_threshold` (điểm số, **thấp** = nhạy hơn). |
+| Wake | `data/voice/{Snowboy,MicroWakeWord,Vosk}WakeWordDetector.kt` | **3 engine**, chọn bằng `wake_engine` (cần restart): `alexa` = Snowboy `alexa2.umdl` (+`ai/kitt/snowboy`), `nabu` = microWakeWord "OK Nabu" (model okay_nabu v2 nhúng trong `libmicro_wake_word_jni.so`, .so tạo với cutoff 0.90 → app gọi `setProbabilityCutoff(nabu_cutoff)`, mặc định 0.97 như ESPHome, chỉnh live), `google` = "Ok/Okay/Hey Google" bằng Vosk (`VoskWakeWordDetector`: grammar 3 cụm trên model `vosk-model-small-en-us-0.15` **tải lúc chạy** từ `vosk_model_url` về `filesDir/vosk`, KHÔNG nhúng APK; `VoskModelStore` bỏ `graph/Gr.fst` và giữ `graph/words.txt` sinh từ nó để tiết kiệm 24 MB RAM; marker `.ready` ghi cuối; Vosk chạy trên thread riêng vì main thread không kham nổi, chỉ xét kết quả final, cụm phải ĐỨNG ĐẦU kết quả; chỉnh bằng `google_sensitivity`, **cao = dễ kích hoạt hơn** như Alexa, ngưỡng điểm = `1 - 0.5*độ nhạy`, mặc định 0.2; ⚠️ ghim `vosk-android 0.3.47` + `jna 5.13.0`: bản 0.3.75 + JNA 5.19.1 chết `ExceptionInInitializerError` ở `Native.register` trên R1 Android 5.1; tự kiểm không cần phát tiếng: `GET /api/wake/selftest?url=<wav 16k mono PCM16>` chạy file qua model + luật, trả `fires` và các kết quả). Snowboy `setStrict()` khi đang SPEAKING để TTS không tự kích.  |
 | AGC STT | `domain/voice/SttAgc.kt` | AGC phần mềm **CHỈ áp lúc LISTENING, TRƯỚC Opus** (kéo giọng xa lên `target`, trần `maxGain`, sàn `floor`). `gain = target/max(env,floor)`, clamp `[1,maxGain]`. Trần thật = `target/floor` (0.35/0.004 ≈ 87.5x) — maxGain > mức đó vô nghĩa. |
 | Codec | `OpusEncoder/Decoder/StreamPlayer.kt` | Opus 16kHz. |
 | Playback | `data/voice/OpusAudioPlayback.kt` | AudioTrack + Equalizer (`domain/voice/AudioPlayback.kt`). |

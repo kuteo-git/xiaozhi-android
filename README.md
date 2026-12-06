@@ -13,7 +13,7 @@ replacement for its stock firmware app, but it is a standard Android app and run
 > Setup tab (see [Server endpoint](#server-endpoint)) before use.
 
 > Forked from [douo/xiaozhi-android](https://github.com/douo/xiaozhi-android). Rewritten around a
-> clean-architecture core, with a selectable wake word ("Alexa" / "OK Nabu" / a custom "Na Bi ơi"), hardware-button
+> clean-architecture core, with a selectable wake word ("Alexa" / "OK Nabu" / "Ok Google"), hardware-button
 > control, LED feedback, and an on-device web control panel for setup.
 
 https://github.com/user-attachments/assets/1ee53869-1987-4e1f-a64a-26c7c0ec032f
@@ -44,11 +44,12 @@ playlists on the R1, add [HA-Youtube](https://github.com/kuteo-git/HA-Youtube) t
 ## Features
 
 - **Wake word** — on-device detection, selectable between three engines: [Snowboy](https://github.com/Kitt-AI/snowboy)
-  "Alexa" (`alexa2.umdl`), [microWakeWord](https://github.com/kahrendt/microWakeWord) "OK Nabu", and a
-  custom microWakeWord model **"Na Bi ơi"** (`assets/mai_oi/mai_oi.tflite`, trained under
-  `services/wakeword_training` in the server repo). Alexa exposes an adjustable sensitivity (plus a
-  stricter one while speaking); "Na Bi ơi" exposes a score threshold; "OK Nabu" has a fixed cutoff
-  compiled into its `.so` and is not tunable.
+  "Alexa" (`alexa2.umdl`), [microWakeWord](https://github.com/kahrendt/microWakeWord) "OK Nabu", and
+  "Ok Google". Alexa exposes an adjustable sensitivity (plus a stricter one while speaking); "OK Nabu"
+  exposes its probability cutoff (`nabu_cutoff`, default 0.97, the value ESPHome ships with this model).
+  "Ok Google" ("Ok / Okay / Hey Google") runs [Vosk](https://alphacephei.com/vosk/) with a
+  three-phrase grammar. Its English model (~40 MB) is downloaded on first selection (`vosk_model_url`),
+  not bundled; sensitivity (`google_sensitivity`, higher = easier to wake, as with Alexa) is tunable live.
 - **Connect-on-wake** — no server connection until the wake word fires (avoids idle timeouts).
 - **Continuous conversation** — stays in the session across turns; the server ends it after silence, and
   a client-side backstop sleeps the device after several replies with no real user speech (a runaway
@@ -56,8 +57,7 @@ playlists on the R1, add [HA-Youtube](https://github.com/kuteo-git/HA-Youtube) t
 - **Interrupt** — pressing the hardware button while the assistant is speaking or playing music stops it.
   The R1 has no working acoustic echo cancellation in the app's capture path (the 4-mic array's AEC
   lives in the vendor DSP, which the app bypasses by reading the raw Android mic), so *voice* barge-in
-  while audio is playing is unreliable and is disabled for the "Na Bi ơi" engine — the button is the
-  reliable interrupt.
+  while audio is playing is unreliable; the button is the reliable interrupt.
 - **No self-hearing** — while the assistant's own speaker is emitting audio, the mic is not streamed to
   the STT server (a playback-gated mute), so the robot never transcribes its own TTS as a user turn.
 - **Far-field mic AGC** — a software automatic-gain-control stage applied only while actively
@@ -124,7 +124,7 @@ domain (domain/voice/)
   ports: WakeWordDetector · AudioCapture · AudioPlayback · SoundEffects · LedIndicator
         │
 data (data/voice/)
-  SnowboyWakeWordDetector · MicroWakeWordDetector · MaiOiWakeWordDetector
+  SnowboyWakeWordDetector · MicroWakeWordDetector · VoskWakeWordDetector
   RecorderAudioCapture ───── owns the single AudioRecord (mic is held exclusively, continuously)
   OpusAudioPlayback · AudioTrackSoundEffects
   MsgCenterLedIndicator ──── LED ring via the msgcenter system service (reflection, not sysfs)
@@ -218,8 +218,8 @@ rebuilding it. Open `http://<device-ip>:8088` from any browser on the same netwo
 ### What you can do from it
 
 - **Setup tab** — server/OTA URL; a single **Wake word** card that groups the engine selector
-  (Alexa / OK Nabu / Na Bi ơi) with the selected engine's own control (Alexa sensitivity, "Na Bi ơi"
-  threshold, or a note that "OK Nabu" is not tunable); LLM provider/model/API key with a connectivity
+  (Alexa / OK Nabu / Ok Google) with the selected engine's own control (Alexa sensitivity,
+  the "OK Nabu" cutoff, or the "Ok Google" sensitivity and model download status); LLM provider/model/API key with a connectivity
   test; Home Assistant URL/token with device fetch + search + annotate; the Assistant persona (custom
   system prompt); and **Restart app** as the last card. All live-editable, some require an app restart
   to take effect (notably mic source and sample rate, since `AudioRecord` is opened once at start).
@@ -281,6 +281,7 @@ rebuilding it. Open `http://<device-ip>:8088` from any browser on the same netwo
 | `/api/news/test` | POST | Play the bulletin now (sends the same typed query the alarm does) |
 | `/api/voice/sleep` | GET | End the current session, as the button does; nothing happens when idle |
 | `/api/wake/enable?on=0\|1` | GET | Switch the wake word off or on (`wake_enabled` in `/api/state`). The button, typed text and the bulletin alarm still wake |
+| `/api/wake/selftest?url=<wav>` | GET | Run a 16 kHz mono PCM16 WAV through the loaded "Ok Google" model and wake rule without making a sound; returns `fires`, `threshold` and Vosk's results |
 | `/api/volume/step?delta=` | GET | Move the volume by `delta` hardware steps, knocking once per step (twice against the top) |
 | `/api/media/queue` | POST | Replace what plays after the current song without cutting it off. Body `{"items":[...]}` |
 | `/api/mp3/play?url=&title=` | GET | Home Assistant player: fetch `url` and play it |
@@ -324,7 +325,7 @@ readable/writable through the control panel or its HTTP API.
 
 | Category | Keys |
 |---|---|
-| Wake word | `wakeEngine`, `wakeSensitivity`, `wakeSensitivitySpeaking`, `maiOiThreshold`, `maiOiThresholdSpeaking` |
+| Wake word | `wakeEngine`, `wakeSensitivity`, `wakeSensitivitySpeaking`, `nabuCutoff`, `googleSensitivity`, `voskModelUrl` |
 | Mic / AGC | `micSource`, `micGain`, `agcEnabled`, `agcTarget`, `agcMaxGain` |
 | LED | `ledIdle`, `ledListening`, `ledSpeaking`, `ledMusic` |
 | Audio playback | `volume`, `eqEnabled`, `eqBands`, `loudnessMb`, `playbackSampleRate`, `playbackChannels` |
