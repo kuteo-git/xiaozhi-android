@@ -22,8 +22,8 @@ import java.util.concurrent.TimeUnit
  * of [ControlServer]. HA's media_player.r1_direct uses it in place of the flaky DLNA renderer.
  *
  * It requests NO audio focus, so it plays CONCURRENTLY with the voicebot and the music player (two
- * players may sound at once, by design). Volume is this player's own software volume, independent of
- * the system STREAM_MUSIC volume the control panel's /api/set adjusts.
+ * players may sound at once, by design). It has no volume of its own: it plays at full gain under the
+ * speaker's (STREAM_MUSIC), which /api/mp3/volume sets like the panel does.
  *
  * WHY IT DOWNLOADS FIRST. This device's old `mediaserver` wedges whenever MediaPlayer's HTTP source
  * path is stressed: an interrupted prepareAsync, or a source served while still being written (the TTS
@@ -67,7 +67,6 @@ class Mp3Player(private val context: Context) {
     @Volatile private var state = "stopped"       // playing | paused | buffering | stopped | ended | error
     @Volatile private var url = ""
     @Volatile private var title = ""
-    @Volatile private var volume = 1.0f           // 0..1
     @Volatile private var lastError = ""          // diagnostics: surfaced in stateJson
 
     /** Replace whatever is playing with [url]: a small clip is downloaded then played locally, a big
@@ -208,7 +207,6 @@ class Mp3Player(private val context: Context) {
             val m = MediaPlayer()
             m.setOnPreparedListener {
                 effects = PlaybackEffects(it.audioSessionId)
-                it.setVolume(volume, volume)
                 it.start()
                 state = "playing"
             }
@@ -260,16 +258,11 @@ class Mp3Player(private val context: Context) {
         }
     }
 
-    /** level is 0..100; applied as this player's own (independent) software volume. */
-    fun setVolume(level: Int) {
-        volume = level.coerceIn(0, 100) / 100f
-        handler.post { try { mp?.setVolume(volume, volume) } catch (_: Exception) {} }
-    }
-
     /** Apply the panel's EQ and loudness to what is playing now. */
     fun retune() = handler.post { effects?.apply() }
 
-    fun stateJson(): String {
+    /** [volume] is the speaker's, 0..100: reported as the player's so HA shows the one volume. */
+    fun stateJson(volume: Int): String {
         var pos = 0
         var dur = 0
         if (state == "playing" || state == "paused") {
@@ -293,7 +286,7 @@ class Mp3Player(private val context: Context) {
             .put("duration_s", dur)
             .put("url", url)
             .put("title", title)
-            .put("volume", (volume * 100).toInt())
+            .put("volume", volume)
             .put("error", lastError)
             .toString()
     }

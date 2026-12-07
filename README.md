@@ -93,6 +93,10 @@ playlists on the R1, add [HA-Youtube](https://github.com/kuteo-git/HA-Youtube) t
 - **EQ on casts** — music cast to the R1 over DLNA or AirPlay gets the panel's equalizer and
   loudness. The ROM plays a cast inside `mediaserver`, not in this app, so the app reads the cast's
   audio session from `dumpsys media.audio_flinger` once a second and attaches its effects to it.
+- **myTube casts** — while a myTube cast plays, `/api/media/state` carries
+  `cast: {gateway, session_id}`, so R1 Control edits the queue in myTube instead of on the speaker.
+  Anything else that starts playing (a voice request, R1 Control's own play) clears it. Request
+  bodies are read as UTF-8 whatever their `Content-Type` says, so Vietnamese titles arrive whole.
 - **On-device web control panel** (port `8088`) — configure the server, wake engine, LLM and Home
   Assistant integration, run a live A/B mic test, follow the app's activity log and view chat
   history, all from a browser — no rebuild required. See [Control panel](#control-panel-port-8088) below.
@@ -283,12 +287,13 @@ rebuilding it. Open `http://<device-ip>:8088` from any browser on the same netwo
 | `/api/wake/enable?on=0\|1` | GET | Switch the wake word off or on (`wake_enabled` in `/api/state`). The button, typed text and the bulletin alarm still wake |
 | `/api/wake/selftest?url=<wav>` | GET | Run a 16 kHz mono PCM16 WAV through the loaded "Ok Google" model and wake rule without making a sound; returns `fires`, `threshold` and Vosk's results |
 | `/api/volume/step?delta=` | GET | Move the volume by `delta` hardware steps, knocking once per step (twice against the top) |
+| `/api/media/state` | GET | What plays: `state`, `title`, `artist`, `position_s`, `duration_s`, and `cast` while a myTube cast plays |
 | `/api/media/queue` | POST | Replace what plays after the current song without cutting it off. Body `{"items":[...]}` |
 | `/api/mp3/play?url=&title=` | GET | Home Assistant player: fetch `url` and play it |
 | `/api/mp3/push?title=` | POST | Home Assistant player: play the audio sent as the request body |
 | `/api/mp3/pause`, `/resume`, `/stop` | GET | Home Assistant player controls |
-| `/api/mp3/seek?position_s=`, `/api/mp3/volume?level=` | GET | Seek to a second; set the player's own level (0–100) |
-| `/api/mp3/state` | GET | `state` (playing, paused, buffering, stopped, ended, error), `title`, `url`, `position_s`, `duration_s`, `volume`, `error` |
+| `/api/mp3/seek?position_s=`, `/api/mp3/volume?level=` | GET | Seek to a second; set the speaker's volume (0–100), as `/api/set?key=volume` does |
+| `/api/mp3/state` | GET | `state` (playing, paused, buffering, stopped, ended, error), `title`, `url`, `position_s`, `duration_s`, `volume` (the speaker's), `error` |
 
 Secrets (API keys, HA tokens) are never echoed back in full — `/api/state` reports only whether a
 value `*_set` is present, and the panel masks them in the UI.

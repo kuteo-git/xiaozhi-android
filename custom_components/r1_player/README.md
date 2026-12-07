@@ -43,8 +43,8 @@ has its own volume, separate from the system's music volume.
 | `POST /api/mp3/push?title=<title>` | plays the request body (the audio file) |
 | `GET /api/mp3/pause`, `resume`, `stop` | |
 | `GET /api/mp3/seek?position_s=<n>` | |
-| `GET /api/mp3/volume?level=<0-100>` | the player's own volume |
-| `GET /api/mp3/state` | `{state, position_s, duration_s, url, title, volume}`, state one of `playing`, `paused`, `buffering`, `stopped`, `ended`, `error` |
+| `GET /api/mp3/volume?level=<0-100>` | the speaker's volume, the same one the panel and the knob set |
+| `GET /api/mp3/state` | `{state, position_s, duration_s, url, title, volume}` (`volume` is the speaker's), state one of `playing`, `paused`, `buffering`, `stopped`, `ended`, `error` |
 
 ## Tests
 

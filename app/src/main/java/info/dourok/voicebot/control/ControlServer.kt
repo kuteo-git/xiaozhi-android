@@ -82,6 +82,7 @@ class ControlServer @Inject constructor(
     }
 
     override fun serve(session: IHTTPSession): Response = try {
+        session.readBodiesAsUtf8()
         when (session.uri) {
             "/", "/index.html" -> serveAsset()
             "/api/state" -> json(buildState())
@@ -180,8 +181,11 @@ class ControlServer @Inject constructor(
             "/api/mp3/resume" -> { mp3.resume(); json("""{"ok":true}""") }
             "/api/mp3/stop" -> { mp3.stop(); json("""{"ok":true}""") }
             "/api/mp3/seek" -> { mp3.seek(param(session, "position_s").toIntOrNull() ?: 0); json("""{"ok":true}""") }
-            "/api/mp3/volume" -> { mp3.setVolume(param(session, "level").toIntOrNull() ?: 100); json("""{"ok":true}""") }
-            "/api/mp3/state" -> json(mp3.stateJson())
+            // One volume for the whole speaker: HA's r1_direct sets and shows the same volume as the
+            // panel and the knob. The player's own gain only ever played songs quieter under it, so
+            // "set low" in HA stayed loud until the panel was turned down (2026-12-07).
+            "/api/mp3/volume" -> { setVolume(param(session, "level").toIntOrNull() ?: 100); json("""{"ok":true}""") }
+            "/api/mp3/state" -> json(mp3.stateJson(volumePercent()))
             "/api/logs" -> json(buildLogs(param(session, "since").toLongOrNull() ?: 0L))
             "/api/logs/clear" -> { AppLog.clear(); AppLog.i("Đã xoá log"); json("""{"ok":true}""") }
             // Bluetooth audio out. Its own endpoint, polled only while the card is open: a scan's
@@ -339,6 +343,12 @@ class ControlServer @Inject constructor(
         Settings.volume = Math.round(at * 100f / max)
     }
 
+    /** The step the speaker holds, as the percent the panel shows. */
+    private fun volumePercent(): Int {
+        val max = volumeSteps()
+        return if (max > 0) Math.round(volumeStep() * 100f / max) else 0
+    }
+
     private fun audioManager() = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
     private fun volumeSteps() = audioManager().getStreamMaxVolume(AudioManager.STREAM_MUSIC)
@@ -388,10 +398,9 @@ class ControlServer @Inject constructor(
         o.put("loudness_mb", Settings.loudnessMb)
         o.put("mic_recording", MicTest.recording)   // để UI biết bản ghi 30s tự dừng
 
-        val max = volumeSteps()
-        o.put("volume", if (max > 0) Math.round(volumeStep() * 100f / max) else 0)
+        o.put("volume", volumePercent())
         // Lets the UI build a slider that can only express values the hardware can actually hold.
-        o.put("volume_steps", max)
+        o.put("volume_steps", volumeSteps())
 
         playback.eqInfo()?.let { eq ->
             o.put("eq", JSONObject().apply {
@@ -722,6 +731,8 @@ class ControlServer @Inject constructor(
         return """{"ok":true}"""
     }
 
+    private val castPointer = CastPointer()
+
     private fun handleMediaPlay(session: IHTTPSession): String {
         val body = HashMap<String, String>()
         try {
@@ -738,6 +749,7 @@ class ControlServer @Inject constructor(
         val items = root.optJSONArray("items")
             ?: return """{"ok":false,"error":"items must be a JSON array"}"""
         if (items.length() == 0) return """{"ok":false,"error":"empty items"}"""
+        castPointer.played(root)
         MediaCommands.flow.tryEmit(
             MediaCommands.Command.Play(items.toString(), root.optInt("start_index", 0))
         )
@@ -844,6 +856,7 @@ class ControlServer @Inject constructor(
             .put("position_s", np.positionS)
             .put("download_percent", if (np.state == MediaPlaybackState.DOWNLOADING) downloadPercent else -1)
             .put("queue", queueArr)
+            .put("cast", np.videoId?.let(castPointer::forPlaying) ?: JSONObject.NULL)
             .toString()
     }
 
